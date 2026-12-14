@@ -14,7 +14,9 @@ main {
   padding: 20px;
   border-radius: 8px;
   box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
-  width: min(700px, 100%);
+  box-sizing: border-box;
+  width: min(1200px, 100%);
+  margin: 0 auto;
 }
 
 .sunburst-chart,
@@ -174,6 +176,7 @@ textarea {
 }
 .app-section {
   display: none;
+  width: 100%;
 }
 .app-section.active {
   display: block;

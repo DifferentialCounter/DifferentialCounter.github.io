@@ -351,7 +351,7 @@
     });
 
     remapArea.innerHTML = `
-        <details open>
+        <details>
         <summary><strong>Customize Key Mappings</strong></summary>
         <div style="margin-top: 10px;">
             <h4>Assign cell types to number keys:</h4>
