@@ -3,12 +3,6 @@
   const container = document.getElementById(containerId);
   container.innerHTML = `
     <h2>Aspirate Smear Counter</h2>
-    <div style="margin-bottom: 16px;">
-      <label><strong>Case Number:</strong></label>
-      <span id="aspirateCaseDisplay" style="margin-right: 20px;"></span>
-      <label><strong>Pathologist Initials:</strong></label>
-      <span id="aspirateInitialsDisplay"></span>
-    </div>
     <div style="display:flex; gap:12px; align-items:flex-start;">
       <div style="flex:1;">
         <div class="keypad" id="aspirateKeypad"></div>
@@ -24,8 +18,8 @@
     <div><strong>M:E Ratio:</strong> <span id="aspirateRatio">–</span></div>
     <button onclick="aspirateUndoAll()">Undo All</button>
     <textarea id="aspirateLog"></textarea>
-    <div id="aspirateChartContainer">
-      <canvas id="aspirateChart"></canvas>
+    <div id="aspirateChartContainer" class="sunburst-chart">
+      <div id="aspirateChart"></div>
     </div>
     <div id="aspirateFlags" class="flags-panel" style="display:none"></div>
   `;
@@ -34,13 +28,6 @@
   const chime = new Audio("media/complete.wav");
   const clickSound = new Audio("media/click.wav");
   clickSound.volume = 0.75;
-
-  document.addEventListener("caseInfoReady", () => {
-    document.getElementById("aspirateCaseDisplay").textContent =
-      window.caseInfo.caseNumber;
-    document.getElementById("aspirateInitialsDisplay").textContent =
-      window.caseInfo.initials;
-  });
 
   const cellTypes = [
     "Blasts",
@@ -60,7 +47,6 @@
   const cellCounts = {};
   let totalCount = 0;
   let history = [];
-  const snapshots = {};
   const MAX_COUNT = 500;
 
   let lastBeepedHundred = 0;
@@ -89,7 +75,6 @@
       cellTypes.forEach((type) => (cellCounts[type] = 0));
       totalCount = 0;
       history = [];
-      for (let key in snapshots) delete snapshots[key];
     } catch (e) {
       console.error("Failed to load Aspirate state:", e);
     }
@@ -116,7 +101,10 @@
     totalCount++;
     history.push(type);
 
-    if (totalCount % 50 === 0) snapshotCounts(totalCount);
+    if (totalCount % 50 === 0) {
+      updateMilestoneRules(totalCount);
+      // snapshotCounts(totalCount);
+    }
 
     updateDisplay();
     saveState();
@@ -128,8 +116,7 @@
       aspirateApp.classList.contains("active")
     ) {
       playSound(chime);
-      // exporter is a no-op
-      if (typeof window.aspirateExportExcel === 'function') window.aspirateExportExcel();
+      // Export/download integration is intentionally disabled.
       try {
         const overrideEl = document.getElementById("aspirateOverrideContainer");
         if (overrideEl) overrideEl.style.display = "block";
@@ -141,61 +128,24 @@
     }
   }
 
-  function snapshotCounts(count) {
-    const displayOrder = [
-      "Blasts",
-      "Neuts and Precursors",
-      "Eos",
-      "Basos",
-      "Monos",
-      "Lymphs",
-      "Plasma",
-      "NRBCs",
-      "Atypical",
-      "Other",
-    ];
-
-    // Calculate Neuts and Precursors sum
-    const neutsPrecursors =
-      cellCounts["Neuts"] + cellCounts["Metas"] + cellCounts["Myelo"];
-
-    // Build snapshot in display order
-    const snap = displayOrder.map((type) => {
-      let countVal, percentVal;
-      if (type === "Neuts and Precursors") {
-        countVal = neutsPrecursors;
-        percentVal =
-          count > 0
-            ? ((neutsPrecursors / count) * 100).toFixed(1) + "%"
-            : "0.0%";
-      } else {
-        countVal = cellCounts[type] || 0;
-        percentVal =
-          count > 0 ? ((countVal / count) * 100).toFixed(1) + "%" : "0.0%";
-      }
-      return { CellType: type, Count: countVal, Percent: percentVal };
-    });
-
-    // Calculate M:E ratio
-    const meNumerator =
-      cellCounts["Eos"] +
-      cellCounts["Basos"] +
-      cellCounts["Neuts"] +
-      cellCounts["Metas"] +
-      cellCounts["Myelo"];
-    const meRatio =
-      cellCounts["NRBCs"] > 0
-        ? (meNumerator / cellCounts["NRBCs"]).toFixed(2)
-        : "–";
-
-    // Add M:E ratio as a row at the end
-    snap.push({ CellType: "M:E Ratio", Count: meRatio, Percent: "" });
-
-    snapshots[`Count_${count}`] = snap;
-
-    // Append to news feed and evaluate rules (defensive)
+  function updateMilestoneRules(count) {
     try {
-      const snapshotObj = { cellCounts: Object.assign({}, cellCounts), total: count, meRatio: meRatio, context: 'aspirate' };
+      const meNumerator =
+        cellCounts["Eos"] +
+        cellCounts["Basos"] +
+        cellCounts["Neuts"] +
+        cellCounts["Metas"] +
+        cellCounts["Myelo"];
+      const meRatio =
+        cellCounts["NRBCs"] > 0
+          ? (meNumerator / cellCounts["NRBCs"]).toFixed(2)
+          : "–";
+      const snapshotObj = {
+        cellCounts: Object.assign({}, cellCounts),
+        total: count,
+        meRatio,
+        context: "aspirate",
+      };
       if (window.ruleEngine && typeof window.ruleEngine.evaluate === 'function') {
         const flags = window.ruleEngine.evaluate(snapshotObj);
         if (typeof window.ruleEngine.updateFlags === 'function') {
@@ -209,6 +159,47 @@
       console.warn('Rule engine snapshot append failed (aspirate)', e);
     }
   }
+
+  /*
+  const snapshots = {};
+  function snapshotCounts(count) {
+    const displayOrder = [
+      "Blasts",
+      "Neuts and Precursors",
+      "Eos",
+      "Basos",
+      "Monos",
+      "Lymphs",
+      "Plasma",
+      "NRBCs",
+      "Atypical",
+      "Other",
+    ];
+    const neutsPrecursors =
+      cellCounts["Neuts"] + cellCounts["Metas"] + cellCounts["Myelo"];
+    const snap = displayOrder.map((type) => {
+      const countVal =
+        type === "Neuts and Precursors"
+          ? neutsPrecursors
+          : cellCounts[type] || 0;
+      const percentVal =
+        count > 0 ? ((countVal / count) * 100).toFixed(1) + "%" : "0.0%";
+      return { CellType: type, Count: countVal, Percent: percentVal };
+    });
+    const meNumerator =
+      cellCounts["Eos"] +
+      cellCounts["Basos"] +
+      cellCounts["Neuts"] +
+      cellCounts["Metas"] +
+      cellCounts["Myelo"];
+    const meRatio =
+      cellCounts["NRBCs"] > 0
+        ? (meNumerator / cellCounts["NRBCs"]).toFixed(2)
+        : "–";
+    snap.push({ CellType: "M:E Ratio", Count: meRatio, Percent: "" });
+    snapshots[`Count_${count}`] = snap;
+  }
+  */
 
   function createKeypad() {
     keypad.innerHTML = "";
@@ -416,19 +407,15 @@
     cellTypes.forEach((type) => (cellCounts[type] = 0));
     totalCount = 0;
     history = [];
-    for (let k in snapshots) delete snapshots[k];
     log.value = "";
-    document.getElementById("aspirateCaseNumber").value = "";
-    document.getElementById("aspiratePathInitials").value = "";
     updateDisplay();
     saveState();
   };
 
-  // Exporter replaced with a safe no-op to disable client-side downloads
-  window.aspirateExportExcel = function () {
-    console.warn("aspirateExportExcel() called but export is disabled.");
-    // alert("Export is disabled in this build.");
-  };
+  /*
+  Export/download integration was disabled. Restore an exporter implementation
+  and its button/call sites here if downloads are needed again.
+  */
 
   log.addEventListener("input", () => {
     // Reset counts and history
@@ -445,7 +432,10 @@
         history.push(type);
         totalCount++;
 
-        if (totalCount % 50 === 0) snapshotCounts(totalCount);
+        if (totalCount % 50 === 0) {
+          updateMilestoneRules(totalCount);
+          // snapshotCounts(totalCount);
+        }
 
         if (
           Math.floor(totalCount / 100) > lastBeepedHundred &&
@@ -466,56 +456,70 @@
       const aspirateApp = document.getElementById("aspirateApp");
       if (aspirateApp && aspirateApp.classList.contains("active")) {
         playSound(chime);
-        if (typeof window.aspirateExportExcel === 'function') window.aspirateExportExcel();
+        // Export/download integration is intentionally disabled.
       }
     }
   });
 
-  const ctx = document.getElementById("aspirateChart").getContext("2d");
-  const chart = new Chart(ctx, {
-    type: "pie",
-    data: {
-      labels: cellTypes,
-      datasets: [
-        {
-          data: cellTypes.map((type) => cellCounts[type]),
-          backgroundColor: [
-            "#00000",
-            "#660202",
-            "#e6194b",
-            "#911eb4",
-            "#f58231",
-            "#4363d8",
-            "#46f0f0",
-            "#f032e6",
-            "#bcf60c",
-            "#fabebe",
-          ],
-        },
-      ],
-    },
-    options: {
-      plugins: {
-        legend: { position: "right" },
-        tooltip: {
-          callbacks: {
-            label: function (context) {
-              const total = context.dataset.data.reduce((a, b) => a + b, 0);
-              const value = context.raw;
-              const percent =
-                total > 0 ? ((value / total) * 100).toFixed(1) : 0;
-              return `${context.label}: ${value} (${percent}%)`;
-            },
+  const chart = echarts.init(document.getElementById("aspirateChart"));
+
+  function aspirateChartData() {
+    return [
+      {
+        name: "Myeloid",
+        children: [
+          { name: "Blasts", value: cellCounts["Blasts"] },
+          {
+            name: "Granulocytes",
+            children: [
+              { name: "Neutrophils", value: cellCounts["Neuts"] },
+              { name: "Metamyelocytes", value: cellCounts["Metas"] },
+              { name: "Myelocytes", value: cellCounts["Myelo"] },
+              { name: "Eosinophils", value: cellCounts["Eos"] },
+              { name: "Basophils", value: cellCounts["Basos"] },
+            ],
           },
-        },
-        title: { display: true, text: "Cell Distribution" },
+          { name: "Monocytes", value: cellCounts["Monos"] },
+        ],
       },
-    },
+      {
+        name: "Lymphoid",
+        children: [
+          { name: "Lymphocytes", value: cellCounts["Lymphs"] },
+          { name: "Plasma cells", value: cellCounts["Plasma"] },
+        ],
+      },
+      {
+        name: "Erythroid",
+        children: [{ name: "NRBCs", value: cellCounts["NRBCs"] }],
+      },
+      {
+        name: "Other",
+        children: [
+          { name: "Atypical", value: cellCounts["Atypical"] },
+          { name: "Other", value: cellCounts["Other"] },
+        ],
+      },
+    ];
+  }
+
+  chart.setOption({
+    tooltip: { formatter: (item) => `${item.name}: ${item.value || 0}` },
+    series: [
+      {
+        type: "sunburst",
+        data: aspirateChartData(),
+        radius: ["12%", "90%"],
+        label: { rotate: "radial", minAngle: 5 },
+        itemStyle: { borderWidth: 2, borderColor: "#fff" },
+      },
+    ],
   });
+  window.addEventListener("resize", () => chart.resize());
+  document.addEventListener("counterChanged", () => chart.resize());
 
   function updateChart() {
-    chart.data.datasets[0].data = cellTypes.map((type) => cellCounts[type]);
-    chart.update();
+    chart.setOption({ series: [{ data: aspirateChartData() }] });
   }
 
   // Init
@@ -524,44 +528,8 @@
   createKeypad();
   createRemapArea();
 
-  window.onload = () => {
-    const modal = document.getElementById("startupModal");
-    const modalCase = document.getElementById("modalCaseNumber");
-    const modalInitials = document.getElementById("modalInitials");
-    const modalBtn = document.getElementById("modalSubmitBtn");
-
-    modal.style.display = "flex";
-
-    modalBtn.onclick = function () {
-      const caseVal = modalCase.value.trim();
-      const initialsVal = modalInitials.value.trim();
-
-      if (!caseVal || !initialsVal) {
-        alert("Please enter both the case number and pathologist initials.");
-        return;
-      }
-
-      // Save in aspirate input
-      document.getElementById("aspirateCaseNumber").value = caseVal;
-      document.getElementById("aspiratePathInitials").value = initialsVal;
-
-      // Store in localStorage for PB
-      localStorage.setItem("sharedCaseNumber", caseVal);
-      localStorage.setItem("sharedInitials", initialsVal);
-
-      modal.style.display = "none";
-    };
-  };
-
   document.addEventListener("keydown", (e) => {
     if (document.activeElement === log) return;
-
-    const caseNumber = document
-      .getElementById("aspirateCaseNumber")
-      .value.trim();
-    const initials = document
-      .getElementById("aspiratePathInitials")
-      .value.trim();
 
     const aspirateApp = document.getElementById("aspirateApp");
     if (!aspirateApp || !aspirateApp.classList.contains("active")) return;

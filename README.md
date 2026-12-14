@@ -32,7 +32,9 @@ Always correlate with clinical information, laboratory studies, and institutiona
 ## Implementation notes
 - The rule engine is implemented as a small, client-side evaluator and renderer at `scripts/rules.js`. It consumes a snapshot object containing `cellCounts`, `total`, `meRatio`, and optional `context` (`'aspirate'` or `'pb'`).
 - Flags are rendered into `<div>` panels in each counter UI (e.g., `#aspirateFlags`, `#pbFlags`). The UI shows an advisory header and is dismissible per snapshot.
-- Exporting to XLSX is disabled in the browser in this release (safe no-op) to avoid accidental client-side downloads. That can be re-enabled by restoring the XLSX/FileSaver includes in `index.html` and the exporter logic in the counter scripts.
+- The app opens on the peripheral blood counter. Case number and pathologist initials are not requested.
+- Distribution charts are ECharts sunbursts grouped by cell lineage; NRBCs are excluded from the peripheral blood chart.
+- Periodic count snapshots and export/download actions are disabled. Their former hooks are retained as comments in the counter scripts for possible restoration.
 
 ## References and guidance (authoritative sources)
 The following organizations and guideline resources informed the thresholds and recommended confirmatory testing. These references are provided for convenience and are not exhaustive — consult full guideline documents for complete diagnostic criteria and clinical decision-making.

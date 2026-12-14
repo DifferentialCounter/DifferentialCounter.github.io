@@ -2,12 +2,6 @@
   const container_pb = document.getElementById(containerId);
   container_pb.innerHTML = `
     <h2>Peripheral Blood Smear Counter</h2>
-    <div style="margin-bottom: 16px;">
-      <label><strong>Case Number:</strong></label>
-      <span id="pbCaseDisplay" style="margin-right: 20px;"></span>
-      <label><strong>Pathologist Initials:</strong></label>
-      <span id="pbInitialsDisplay"></span>
-    </div>
     <div class="keypad" id="pbKeypad"></div>
     <div class="remap" id="pbRemap"></div>
     <div id="pbUnassignedWarning" style="color: red; font-weight: bold; margin-top: 6px;"></div>
@@ -15,10 +9,10 @@
     <div><strong>Total (excluding NRBCs):</strong> <span id="pbTotal">0 / 200</span></div>
     <div><strong>NRBCs counted separately:</strong> <span id="pbNRBC">0</span></div>
     <button onclick="pbUndoAll_pb()">Undo All</button>
-    <button onclick="pbExportExcel_pb()">Export Case to Excel</button>
+    <!-- Export/download button intentionally disabled. -->
     <textarea id="pbLog"></textarea>
-    <div id="pbChartContainer">
-      <canvas id="pbChart"></canvas>
+    <div id="pbChartContainer" class="sunburst-chart">
+      <div id="pbChart"></div>
     </div>
   `;
 
@@ -26,13 +20,6 @@
   const chime_pb = new Audio("media/complete.wav");
   const clickSound_pb = new Audio("media/click.wav");
   clickSound_pb.volume = 0.75;
-
-  document.addEventListener("caseInfoReady", () => {
-    document.getElementById("pbCaseDisplay").textContent =
-      window.caseInfo.caseNumber;
-    document.getElementById("pbInitialsDisplay").textContent =
-      window.caseInfo.initials;
-  });
 
   const cellTypes_pb = [
     "Blasts",
@@ -51,7 +38,6 @@
   let totalCount_PB = 0;
   let nrbcCount_pb = 0;
   let history_pb = [];
-  const snapshots_pb = {};
   const MAX_COUNT_PB = 200;
   let lastBeepedHundred_pb = 0;
 
@@ -80,7 +66,6 @@
       totalCount_PB = 0;
       nrbcCount_pb = 0;
       history_pb = [];
-      for (let key in snapshots_pb) delete snapshots_pb[key];
     } catch (e) {
       console.error("Failed to load PB state:", e);
     }
@@ -97,6 +82,8 @@
     localStorage.setItem("pbState", JSON.stringify(state));
   }
 
+  /*
+  const snapshots_pb = {};
   function snapshotCounts_pb(count) {
     const displayOrder = [
       "Blasts",
@@ -110,22 +97,19 @@
       "Basos",
       "NRBCs",
     ];
-
-    // Build snapshot in display order
-    const snap = displayOrder.map((type) => {
-      let countVal, percentVal;
-      if (type === "NRBCs") {
-        countVal = nrbcCount_pb;
-        percentVal = ""; // NRBCs are counted separately
-      } else {
-        countVal = cellCounts_pb[type] || 0;
-        percentVal =
-          count > 0 ? ((countVal / count) * 100).toFixed(1) + "%" : "0.0%";
-      }
+    snapshots_pb[`Count_${count}`] = displayOrder.map((type) => {
+      const countVal = type === "NRBCs"
+        ? nrbcCount_pb
+        : cellCounts_pb[type] || 0;
+      const percentVal = type === "NRBCs"
+        ? ""
+        : count > 0
+          ? ((countVal / count) * 100).toFixed(1) + "%"
+          : "0.0%";
       return { CellType: type, Count: countVal, Percent: percentVal };
     });
-    snapshots_pb[`Count_${count}`] = snap;
   }
+  */
 
   function playSound(sound) {
     try {
@@ -229,7 +213,7 @@
     addRow("Monocytes", monos, "1 – 15%");
     addRow("Eosinophils", eos, "1 – 5%");
     addRow("Basophils", basos, "0 – 1%");
-    addRow("NRBCs/100", nrbcs, "1.5 – 3.3");
+    addRow("NRBCs/100", nrbcs, "0.0");
 
     counterDisplay_pb.appendChild(table);
 
@@ -249,14 +233,13 @@
       nrbcCount_pb++;
     } else {
       totalCount_PB++;
-      if (totalCount_PB % 50 === 0) snapshotCounts_pb(totalCount_PB);
+      // if (totalCount_PB % 50 === 0) snapshotCounts_pb(totalCount_PB);
 
       if (totalCount_PB === MAX_COUNT_PB) {
         const pbApp = document.getElementById("pbApp");
         if (pbApp && pbApp.classList.contains("active")) {
           playSound(chime_pb);
-          // exporter is intentionally a no-op in this build
-          if (typeof window.pbExportExcel_pb === 'function') window.pbExportExcel_pb();
+          // Export/download integration is intentionally disabled.
         }
       }
     }
@@ -308,17 +291,6 @@
       };
     }
 
-    document
-      .getElementById("pbCaseNumber")
-      .addEventListener("input", function () {
-        this.style.border = "";
-      });
-    document
-      .getElementById("pbPathInitials")
-      .addEventListener("input", function () {
-        this.style.border = "";
-      });
-
     // Highlight unassigned cell types
     const assignedIndexes = new Set(keyBindings_pb);
     const unassigned = cellTypes_pb.filter(
@@ -345,16 +317,14 @@
     totalCount_PB = 0;
     nrbcCount_pb = 0;
     log_pb.value = "";
-    document.getElementById("pbCaseNumber").value = "";
-    document.getElementById("pbPathInitials").value = "";
     updateDisplay_pb();
     saveState_pb();
   };
 
-  // Export replaced with a safe no-op (no automatic download)
-  window.pbExportExcel_pb = function () {
-    console.warn("pbExportExcel_pb() called but export is disabled.");
-  };
+  /*
+  Export/download integration was disabled. Restore an exporter implementation
+  and its button/call sites here if downloads are needed again.
+  */
 
   log_pb.addEventListener("input", () => {
     // Reset counts and history
@@ -376,7 +346,7 @@
         } else {
           totalCount_PB++;
 
-          if (totalCount_PB % 50 === 0) snapshotCounts_pb(totalCount_PB);
+          // if (totalCount_PB % 50 === 0) snapshotCounts_pb(totalCount_PB);
 
           if (
             Math.floor(totalCount_PB / 100) > lastBeepedHundred_pb &&
@@ -398,58 +368,57 @@
       const pbApp = document.getElementById("pbApp");
       if (pbApp && pbApp.classList.contains("active")) {
         playSound(chime_pb);
-        if (typeof window.pbExportExcel_pb === 'function') window.pbExportExcel_pb();
+        // Export/download integration is intentionally disabled.
       }
     }
   });
 
-  const ctx_pb = document.getElementById("pbChart").getContext("2d");
-  const chart_pb = new Chart(ctx_pb, {
-    type: "pie",
-    data: {
-      labels: cellTypes_pb,
-      datasets: [
-        {
-          data: cellTypes_pb.map((type) => cellCounts_pb[type]),
-          backgroundColor: [
-            "#00000",
-            "#660202",
-            "#e6194b",
-            "#911eb4",
-            "#f58231",
-            "#4363d8",
-            "#46f0f0",
-            "#f032e6",
-            "#bcf60c",
-            "#fabebe",
-          ],
-        },
-      ],
-    },
-    options: {
-      plugins: {
-        legend: { position: "right" },
-        tooltip: {
-          callbacks: {
-            label: function (context) {
-              const total = context.dataset.data.reduce((a, b) => a + b, 0);
-              const value = context.raw;
-              const percent =
-                total > 0 ? ((value / total) * 100).toFixed(1) : 0;
-              return `${context.label}: ${value} (${percent}%)`;
-            },
+  const chart_pb = echarts.init(document.getElementById("pbChart"));
+
+  function pbChartData() {
+    return [
+      {
+        name: "Myeloid",
+        children: [
+          { name: "Blasts", value: cellCounts_pb["Blasts"] },
+          {
+            name: "Granulocytes",
+            children: [
+              { name: "Promyelocytes", value: cellCounts_pb["Promyelo"] },
+              { name: "Myelocytes", value: cellCounts_pb["Myelo"] },
+              { name: "Metamyelocytes", value: cellCounts_pb["Metas"] },
+              { name: "Neutrophils", value: cellCounts_pb["Neuts"] },
+              { name: "Eosinophils", value: cellCounts_pb["Eos"] },
+              { name: "Basophils", value: cellCounts_pb["Basos"] },
+            ],
           },
-        },
-        title: { display: true, text: "Cell Distribution" },
+          { name: "Monocytes", value: cellCounts_pb["Monos"] },
+        ],
       },
-    },
+      {
+        name: "Lymphoid",
+        children: [{ name: "Lymphocytes", value: cellCounts_pb["Lymphs"] }],
+      },
+    ];
+  }
+
+  chart_pb.setOption({
+    tooltip: { formatter: (item) => `${item.name}: ${item.value || 0}` },
+    series: [
+      {
+        type: "sunburst",
+        data: pbChartData(),
+        radius: ["12%", "90%"],
+        label: { rotate: "radial", minAngle: 5 },
+        itemStyle: { borderWidth: 2, borderColor: "#fff" },
+      },
+    ],
   });
+  window.addEventListener("resize", () => chart_pb.resize());
+  document.addEventListener("counterChanged", () => chart_pb.resize());
 
   function updateChart_pb() {
-    chart_pb.data.datasets[0].data = cellTypes_pb.map(
-      (type) => cellCounts_pb[type]
-    );
-    chart_pb.update();
+    chart_pb.setOption({ series: [{ data: pbChartData() }] });
   }
 
   // Init
@@ -460,10 +429,6 @@
 
   document.addEventListener("keydown", (e) => {
     if (document.activeElement === log_pb) return;
-
-    const caseNumber = document.getElementById("pbCaseNumber").value.trim();
-    const initials = document.getElementById("pbPathInitials").value.trim();
-    if (!caseNumber || !initials) return;
 
     const pbApp = document.getElementById("pbApp");
     if (!pbApp || !pbApp.classList.contains("active")) return;
