@@ -18,7 +18,7 @@
     <div><strong>M:E Ratio:</strong> <span id="aspirateRatio">–</span></div>
     <button onclick="aspirateUndoAll()">Undo All</button>
     <textarea id="aspirateLog"></textarea>
-    <div id="aspirateChartContainer" class="sunburst-chart">
+    <div id="aspirateChartContainer" class="pb-bar-chart">
       <div id="aspirateChart"></div>
     </div>
     <div id="aspirateFlags" class="flags-panel" style="display:none"></div>
@@ -42,6 +42,7 @@
     "Plasma",
     "Atypical",
     "Other",
+    "Promyelo",
   ];
   let keyBindings = [0, 1, 2, 3, 6, 4, 5, 7, 8, 9];
   const cellCounts = {};
@@ -265,6 +266,7 @@
           <summary>Neutrophils & Precursors</summary>
           <div style="font-size:0.9em; margin-top:4px; margin-left:12px;">
             <div style="color:#4363d8;">Neuts: ${cellCounts["Neuts"]}</div>
+            <div style="color:#911eb4;">Promyelo: ${cellCounts["Promyelo"]}</div>
             <div style="color:#f58231;">Metas: ${cellCounts["Metas"]}</div>
             <div style="color:#46f0f0;">Myelo: ${cellCounts["Myelo"]}</div>
           </div>
@@ -279,7 +281,10 @@
     // Calculate values
     const blasts = ((cellCounts["Blasts"] / totalCount) * 100 || 0).toFixed(1);
     const neutsPrecursorsCount =
-      cellCounts["Neuts"] + cellCounts["Metas"] + cellCounts["Myelo"];
+      cellCounts["Neuts"] +
+      cellCounts["Promyelo"] +
+      cellCounts["Myelo"] +
+      cellCounts["Metas"];
     const neutsPrecursors = (
       (neutsPrecursorsCount / totalCount) * 100 || 0
     ).toFixed(1);
@@ -297,6 +302,7 @@
       cellCounts["Eos"] +
       cellCounts["Basos"] +
       cellCounts["Neuts"] +
+      cellCounts["Promyelo"] +
       cellCounts["Metas"] +
       cellCounts["Myelo"];
     const meRatio =
@@ -463,63 +469,154 @@
 
   const chart = echarts.init(document.getElementById("aspirateChart"));
 
-  function aspirateChartData() {
+  function aspirateChartRows() {
+    const percent = (count) =>
+      Number((((count / totalCount) * 100) || 0).toFixed(1));
+    const granulocytes =
+      cellCounts["Neuts"] +
+      cellCounts["Promyelo"] +
+      cellCounts["Myelo"] +
+      cellCounts["Metas"];
+
     return [
       {
-        name: "Myeloid",
-        children: [
-          { name: "Blasts", value: cellCounts["Blasts"] },
-          {
-            name: "Granulocytes",
-            children: [
-              { name: "Neutrophils", value: cellCounts["Neuts"] },
-              { name: "Metamyelocytes", value: cellCounts["Metas"] },
-              { name: "Myelocytes", value: cellCounts["Myelo"] },
-            ],
-          },
-          {
-            name: "Other Myeloid",
-            value: cellCounts["Eos"] + cellCounts["Basos"],
-          },
-          { name: "Monocytes", value: cellCounts["Monos"] },
-        ],
+        name: "Blasts",
+        value: percent(cellCounts["Blasts"]),
+        min: 0,
+        max: 3,
       },
       {
-        name: "Lymphoid",
-        children: [
-          { name: "Lymphocytes", value: cellCounts["Lymphs"] },
-          { name: "Plasma cells", value: cellCounts["Plasma"] },
-        ],
+        name: "Neutrophils & Precursors",
+        value: percent(granulocytes),
+        min: 33,
+        max: 63,
       },
       {
-        name: "Erythroid",
-        children: [{ name: "NRBCs", value: cellCounts["NRBCs"] }],
+        name: "Eosinophils & Precursors",
+        value: percent(cellCounts["Eos"]),
+        min: 1,
+        max: 5,
+      },
+      {
+        name: "Basophils & Precursors",
+        value: percent(cellCounts["Basos"]),
+        min: 0,
+        max: 1,
+      },
+      {
+        name: "Monocytes",
+        value: percent(cellCounts["Monos"]),
+        min: 0,
+        max: 2,
+      },
+      {
+        name: "Lymphocytes",
+        value: percent(cellCounts["Lymphs"]),
+        min: 10,
+        max: 15,
+      },
+      {
+        name: "Plasma Cells",
+        value: percent(cellCounts["Plasma"]),
+        min: 0,
+        max: 1,
       },
       {
         name: "Other",
-        children: [
-          { name: "Atypical", value: cellCounts["Atypical"] },
-          { name: "Other", value: cellCounts["Other"] },
-        ],
+        value: percent(cellCounts["Other"]),
+        min: 0,
+        max: 0,
+      },
+      {
+        name: "Atypical",
+        value: percent(cellCounts["Atypical"]),
+        min: 0,
+        max: 0,
+      },
+      {
+        name: "Erythroid Precursors",
+        value: percent(cellCounts["NRBCs"]),
+        min: 15,
+        max: 27,
       },
     ];
   }
 
+  function renderReferenceRange(params, api) {
+    const min = api.value(0);
+    const max = api.value(1);
+    if (min === max) return null;
+
+    const start = api.coord([min, api.value(2)]);
+    const end = api.coord([max, api.value(2)]);
+    const height = api.size([0, 1])[1] * 0.65;
+
+    return {
+      type: "rect",
+      shape: {
+        x: start[0],
+        y: start[1] - height / 2,
+        width: end[0] - start[0],
+        height,
+      },
+      style: {
+        fill: "rgba(84, 170, 100, 0.25)",
+        stroke: "rgba(55, 130, 70, 0.65)",
+      },
+    };
+  }
+
   chart.setOption({
-    tooltip: { formatter: (item) => `${item.name}: ${item.value || 0}` },
+    tooltip: {
+      trigger: "axis",
+      axisPointer: { type: "shadow" },
+      formatter: (items) => {
+        const item = items.find((entry) => entry.seriesName === "Result");
+        if (!item) return "";
+        const row = aspirateChartRows()[item.dataIndex];
+        return `${row.name}: ${Number(item.value).toFixed(1)}%<br/>Reference range: ${row.min} – ${row.max}%`;
+      },
+    },
+    legend: {
+      data: ["Result", "Reference range"],
+      top: 0,
+    },
+    grid: { top: 40, right: 24, bottom: 40, left: 165 },
+    xAxis: {
+      type: "value",
+      min: 0,
+      max: 100,
+      name: "Value",
+      nameLocation: "middle",
+      nameGap: 28,
+    },
+    yAxis: {
+      type: "category",
+      inverse: true,
+      data: aspirateChartRows().map((row) => row.name),
+    },
     series: [
       {
-        type: "sunburst",
-        data: aspirateChartData(),
-        radius: ["8%", "95%"],
-        label: {
-          rotate: "radial",
-          minAngle: 5,
-          fontSize: 11,
-          overflow: "truncate",
-          ellipsis: "…",
-        },
-        itemStyle: { borderWidth: 2, borderColor: "#fff" },
+        name: "Reference range",
+        type: "custom",
+        coordinateSystem: "cartesian2d",
+        renderItem: renderReferenceRange,
+        encode: { x: [0, 1], y: 2 },
+        data: aspirateChartRows().map((row, index) => [
+          row.min,
+          row.max,
+          index,
+        ]),
+        silent: true,
+        z: 1,
+      },
+      {
+        name: "Result",
+        type: "bar",
+        data: aspirateChartRows().map((row) => row.value),
+        barMaxWidth: 16,
+        itemStyle: { color: "#5470c6" },
+        z: 2,
       },
     ],
   });
@@ -527,7 +624,18 @@
   document.addEventListener("counterChanged", () => chart.resize());
 
   function updateChart() {
-    chart.setOption({ series: [{ data: aspirateChartData() }] });
+    const rows = aspirateChartRows();
+    chart.setOption({
+      yAxis: { data: rows.map((row) => row.name) },
+      series: [
+        {
+          data: rows.map((row, index) => [row.min, row.max, index]),
+        },
+        {
+          data: rows.map((row) => row.value),
+        },
+      ],
+    });
   }
 
   // Init
