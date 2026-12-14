@@ -26,6 +26,10 @@ main {
   margin-top: 16px;
 }
 
+.pb-bar-chart {
+  max-width: 700px;
+}
+
 .sunburst-chart > div,
 .pb-bar-chart > div {
   width: 100%;

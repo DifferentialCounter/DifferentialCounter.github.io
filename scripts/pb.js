@@ -464,6 +464,7 @@
   }
 
   chart_pb.setOption({
+    textStyle: { fontFamily: "Arial", fontSize: 10 },
     tooltip: {
       trigger: "axis",
       axisPointer: { type: "shadow" },
