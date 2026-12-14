@@ -11,7 +11,7 @@
     <button onclick="pbUndoAll_pb()">Undo All</button>
     <!-- Export/download button intentionally disabled. -->
     <textarea id="pbLog"></textarea>
-    <div id="pbChartContainer" class="sunburst-chart">
+    <div id="pbChartContainer" class="pb-bar-chart">
       <div id="pbChart"></div>
     </div>
   `;
@@ -375,50 +375,146 @@
 
   const chart_pb = echarts.init(document.getElementById("pbChart"));
 
-  function pbChartData() {
+  function pbChartRows() {
+    const percent = (count) =>
+      Number((((count / totalCount_PB) * 100) || 0).toFixed(1));
+
     return [
+      { name: "Blasts", value: percent(cellCounts_pb["Blasts"]), min: 0, max: 0 },
       {
-        name: "Myeloid",
-        children: [
-          { name: "Blasts", value: cellCounts_pb["Blasts"] },
-          {
-            name: "Granulocytes",
-            children: [
-              { name: "Promyelocytes", value: cellCounts_pb["Promyelo"] },
-              { name: "Myelocytes", value: cellCounts_pb["Myelo"] },
-              { name: "Metamyelocytes", value: cellCounts_pb["Metas"] },
-              { name: "Neutrophils", value: cellCounts_pb["Neuts"] },
-            ],
-          },
-          {
-            name: "Other Myeloid",
-            value: cellCounts_pb["Eos"] + cellCounts_pb["Basos"],
-          },
-          { name: "Monocytes", value: cellCounts_pb["Monos"] },
-        ],
+        name: "Promyelocytes",
+        value: percent(cellCounts_pb["Promyelo"]),
+        min: 0,
+        max: 0,
       },
       {
-        name: "Lymphoid",
-        children: [{ name: "Lymphocytes", value: cellCounts_pb["Lymphs"] }],
+        name: "Myelocytes",
+        value: percent(cellCounts_pb["Myelo"]),
+        min: 0,
+        max: 0,
+      },
+      {
+        name: "Metamyelocytes",
+        value: percent(cellCounts_pb["Metas"]),
+        min: 0,
+        max: 0,
+      },
+      {
+        name: "Neutrophils",
+        value: percent(cellCounts_pb["Neuts"]),
+        min: 34,
+        max: 73,
+      },
+      {
+        name: "Lymphocytes",
+        value: percent(cellCounts_pb["Lymphs"]),
+        min: 15,
+        max: 50,
+      },
+      {
+        name: "Monocytes",
+        value: percent(cellCounts_pb["Monos"]),
+        min: 1,
+        max: 15,
+      },
+      {
+        name: "Eosinophils",
+        value: percent(cellCounts_pb["Eos"]),
+        min: 1,
+        max: 5,
+      },
+      {
+        name: "Basophils",
+        value: percent(cellCounts_pb["Basos"]),
+        min: 0,
+        max: 1,
+      },
+      {
+        name: "NRBCs/100",
+        value: Number((cellCounts_pb["NRBCs"] / 2).toFixed(1)),
+        min: 0,
+        max: 0,
+        unit: "",
       },
     ];
   }
 
+  function renderReferenceRange_pb(params, api) {
+    const min = api.value(0);
+    const max = api.value(1);
+    if (min === max) return null;
+
+    const start = api.coord([min, api.value(2)]);
+    const end = api.coord([max, api.value(2)]);
+    const height = api.size([0, 1])[1] * 0.65;
+
+    return {
+      type: "rect",
+      shape: {
+        x: start[0],
+        y: start[1] - height / 2,
+        width: end[0] - start[0],
+        height,
+      },
+      style: {
+        fill: "rgba(84, 170, 100, 0.25)",
+        stroke: "rgba(55, 130, 70, 0.65)",
+      },
+    };
+  }
+
   chart_pb.setOption({
-    tooltip: { formatter: (item) => `${item.name}: ${item.value || 0}` },
+    tooltip: {
+      trigger: "axis",
+      axisPointer: { type: "shadow" },
+      formatter: (items) => {
+        const item = items.find((entry) => entry.seriesName === "Result");
+        if (!item) return "";
+        const row = pbChartRows()[item.dataIndex];
+        const value = Number(item.value).toFixed(1);
+        const unit = row.unit === "" ? "" : "%";
+        const reference = row.unit === ""
+          ? `${row.min} – ${row.max}`
+          : `${row.min} – ${row.max}%`;
+        return `${row.name}: ${value}${unit}<br/>Reference range: ${reference}`;
+      },
+    },
+    legend: {
+      data: ["Result", "Reference range"],
+      top: 0,
+    },
+    grid: { top: 40, right: 24, bottom: 40, left: 110 },
+    xAxis: {
+      type: "value",
+      min: 0,
+      max: 100,
+      name: "Value",
+      nameLocation: "middle",
+      nameGap: 28,
+    },
+    yAxis: {
+      type: "category",
+      inverse: true,
+      data: pbChartRows().map((row) => row.name),
+    },
     series: [
       {
-        type: "sunburst",
-        data: pbChartData(),
-        radius: ["8%", "95%"],
-        label: {
-          rotate: "radial",
-          minAngle: 5,
-          fontSize: 11,
-          overflow: "truncate",
-          ellipsis: "…",
-        },
-        itemStyle: { borderWidth: 2, borderColor: "#fff" },
+        name: "Reference range",
+        type: "custom",
+        coordinateSystem: "cartesian2d",
+        renderItem: renderReferenceRange_pb,
+        encode: { x: [0, 1], y: 2 },
+        data: pbChartRows().map((row, index) => [row.min, row.max, index]),
+        silent: true,
+        z: 1,
+      },
+      {
+        name: "Result",
+        type: "bar",
+        data: pbChartRows().map((row) => row.value),
+        barMaxWidth: 16,
+        itemStyle: { color: "#5470c6" },
+        z: 2,
       },
     ],
   });
@@ -426,7 +522,18 @@
   document.addEventListener("counterChanged", () => chart_pb.resize());
 
   function updateChart_pb() {
-    chart_pb.setOption({ series: [{ data: pbChartData() }] });
+    const rows = pbChartRows();
+    chart_pb.setOption({
+      yAxis: { data: rows.map((row) => row.name) },
+      series: [
+        {
+          data: rows.map((row, index) => [row.min, row.max, index]),
+        },
+        {
+          data: rows.map((row) => row.value),
+        },
+      ],
+    });
   }
 
   // Init
